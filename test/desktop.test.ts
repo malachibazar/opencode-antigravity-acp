@@ -9,6 +9,9 @@ const source = readFileSync(new URL(`../gui/${manifest.entry}`, import.meta.url)
 test("Desktop loads source with only the server RPC capability", () => {
   expect(pkg.exports["./gui-experimental"]).toBe("./gui/plugin.toml")
   expect(pkg.files).toContain("gui")
+  for (const hook of ["preinstall", "install", "postinstall", "build", "prepack", "prepare"]) {
+    expect(pkg.scripts).not.toHaveProperty(hook)
+  }
   expect(manifest).toMatchObject({
     id: "antigravity-acp", contract: "1.22", version: pkg.version, capabilities: ["server-rpc"],
   })

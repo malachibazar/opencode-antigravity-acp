@@ -37,7 +37,6 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "bun run typecheck && bun test test/desktop.test.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc -p gui --noEmit"
   },
