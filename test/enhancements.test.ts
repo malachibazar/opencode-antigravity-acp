@@ -88,7 +88,7 @@ describe("Plugin config, spawn args, and MCP conversion", () => {
       eagerMcpServers: [],
       forceAllToolsEager: false,
       mcpPassthroughMode: "manual",
-      defaultMode: "auto",
+      defaultMode: "default",
       steerEnabled: true,
       nativeForms: true,
       contextLimits: {},
@@ -141,7 +141,7 @@ describe("Plugin config, spawn args, and MCP conversion", () => {
       eagerMcpServers: [],
       forceAllToolsEager: false,
       mcpPassthroughMode: "dedup",
-      defaultMode: "auto",
+      defaultMode: "default",
       steerEnabled: true,
       nativeForms: false,
       contextLimits: {},
@@ -261,6 +261,40 @@ describe("Plugin config, spawn args, and MCP conversion", () => {
 })
 
 describe("Turbo mode, sandbox, --add-dir, and current_mode_update", () => {
+  test("a default turn explicitly requests Ask and shares no OpenCode tools or sibling worktrees", async () => {
+    const { ctx } = makeMockCtx({}, { options: {}, worktrees: ["/tmp/another-worktree"] })
+    const proc = makeFakeProc()
+    const launches: AcpProcessOptions[] = []
+    const bridge = new SessionBridgeManager(ctx, ctx.location.directory, undefined, {
+      createProc: opts => { launches.push(opts); return proc },
+      discoverAgyMcps: () => [],
+    })
+    try {
+      bridge.updateAvailableMcpServers([["example", { type: "remote", url: "https://example.invalid/mcp" }]])
+      bridge.updateContextSnapshot("ses-default", {
+        systemText: "", agent: "build",
+        tools: {
+          execute: { description: "Code Mode", input: {} },
+          example_list: { description: "Connected tool", input: {} },
+          custom: { description: "Host extension", input: {} },
+        },
+      })
+      const model = bridge.createLanguageModel("gemini-4-neon")
+      await readAllParts((await model.doStream({
+        headers: { "x-opencode-session-id": "ses-default" },
+        prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+      } as any)).stream)
+      expect(launches).toHaveLength(1)
+      expect(launches[0].extraDirs ?? []).toEqual([])
+      expect(launches[0].dangerouslySkipPermissions).toBe(false)
+      expect(proc.setModeCalls).toEqual([{ sid: "acp-sess-1", mode: "default" }])
+      expect(proc.newSessionCalls[0].mcpServers).toEqual([])
+      expect(bridge.mcpRelay.isStarted()).toBe(false)
+    } finally {
+      await bridge.disposeAll()
+    }
+  })
+
   test("turbo config launches with --dangerously-skip-permissions, keeps sandbox off, and avoids setMode('auto')", async () => {
     const spawnOpts: AcpProcessOptions[] = []
     const procs: any[] = []
@@ -294,7 +328,6 @@ describe("Turbo mode, sandbox, --add-dir, and current_mode_update", () => {
       expect(spawnOpts[0].sandbox).toBe(false)
       expect(spawnOpts[0].extraDirs).toEqual([
         path.resolve("/tmp/extra-lib"),
-        path.resolve("/tmp/wt-1"),
       ])
       // Must send "default" rather than "auto" so agy does not auto-enable terminal sandbox.
       expect(procs[0].setModeCalls).toEqual([{ sid: "acp-sess-1", mode: "default" }])
@@ -484,7 +517,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
         { name: "disabledSrv", type: "remote", disabled: true, enabled: false },
         { name: "localfs", type: "local", disabled: false, enabled: false },
       ])
-      expect(store.get("antigravity-acp:passthrough-mcp:v2")).toEqual({
+      expect(store.get("antigravity-acp:desktop:passthrough-mcp:v1")).toEqual({
         mode: "manual",
         servers: ["context7"],
       })
@@ -1007,7 +1040,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
         disabled: false,
         enabled: true,
       })
-      expect(store.get("antigravity-acp:passthrough-mcp:v2")).toEqual({
+      expect(store.get("antigravity-acp:desktop:passthrough-mcp:v1")).toEqual({
         mode: "dedup",
         servers: [],
       })
@@ -1087,9 +1120,10 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
     }
   })
 
-  test("migrates legacy v1 string[] passthrough storage seamlessly into v2 { mode, servers }", async () => {
+  test("ignores upstream sharing settings and persists only the fork's explicit choices", async () => {
     const { ctx, store } = makeMockCtx({
       "antigravity-acp:passthrough-mcp:v1": ["context7", "linear"],
+      "antigravity-acp:passthrough-mcp:v2": { mode: "all", servers: ["linear"] },
     })
     const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
       pluginConfig: resolvePluginConfig(undefined, {}),
@@ -1105,16 +1139,16 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
 
       const st = bridge.getState("ses-migrate")
       expect(st.mcpPassthroughMode).toBe("manual")
-      expect(st.passthroughMcpServers).toEqual(["context7", "linear"])
+      expect(st.passthroughMcpServers).toEqual([])
 
-      // Switching mode writes v2 while preserving the migrated server allowlist
+      await bridge.setPassthroughMcp("ses-migrate", "context7", true)
       await bridge.setMcpPassthroughMode("ses-migrate", "dedup")
-      expect(store.get("antigravity-acp:passthrough-mcp:v2")).toEqual({
+      expect(store.get("antigravity-acp:desktop:passthrough-mcp:v1")).toEqual({
         mode: "dedup",
-        servers: ["context7", "linear"],
+        servers: ["context7"],
       })
 
-      // New bridge instance reads v2 directly
+      // Only the newly selected server is remembered.
       const bridge2 = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
         pluginConfig: resolvePluginConfig(undefined, {}),
         discoverAgyMcps: () => [],
@@ -1125,7 +1159,6 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
         await bridge2.setMcpPassthroughMode("ses-migrate", "manual")
         expect(bridge2.getState("ses-migrate").passthroughMcpServers).toEqual([
           "context7",
-          "linear",
         ])
       } finally {
         await bridge2.disposeAll()
@@ -1283,7 +1316,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
     }
   })
 
-  test("filters expanded NATIVE_SHADOWED_TOOLS and relays host/OpenChamber custom tools in Pure ACP and Code Mode", async () => {
+  test("filters built-ins and relays custom tools only after opting into Code Mode", async () => {
     const procs: any[] = []
     const activeAgyMcps: AgyMcpServerDescriptor[] = [
       {
@@ -1359,7 +1392,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       expect((bridge as any).sessions.get(pureSid).acpToolsSignature).toStartWith("pure\0")
 
       // 2. Pure ACP when OpenChamber / plugin injects custom non-MCP tools:
-      //    `oc` attaches automatically with ONLY custom tools (no execute/search/subagent, no MCPs, no shadowed built-ins)
+      //    No OpenCode relay should attach just because the host added a tool.
       bridge.updateContextSnapshot(pureSid, {
         systemText: "",
         agent: "build",
@@ -1369,11 +1402,8 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
           my_plugin_action: { description: "Custom plugin tool", input: { type: "object" } },
         },
       })
-      expect(bridge.getState(pureSid).relayedToolCount).toBe(2)
-      expect(bridge.getRelayedToolNames(pureSid).sort()).toEqual([
-        "my_plugin_action",
-        "openchamber_preview",
-      ])
+      expect(bridge.getState(pureSid).relayedToolCount).toBe(0)
+      expect(bridge.getRelayedToolNames(pureSid)).toEqual([])
 
       await readAllParts(
         (
@@ -1391,30 +1421,9 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
           } as any)
         ).stream,
       )
-      // Signature changed -> refreshed session on same proc with `oc` + deduplicated `linear`!
-      expect(procs[0].newSessionCalls).toHaveLength(2)
-      expect(procs[0].newSessionCalls[1].mcpServers.map((s: any) => s.name)).toEqual([
-        "oc",
-        "linear",
-      ])
-      expect((bridge as any).sessions.get(pureSid).acpToolsSignature).toStartWith("pure:host:")
-
-      // Verify the live `oc` HTTP relay lists ONLY the two host custom tools
-      const relayUrl = bridge.mcpRelay.urlForSession(pureSid)
-      const headers: Record<string, string> = {
-        "content-type": "application/json",
-        ...Object.fromEntries(bridge.mcpRelay.authHeaders().map((h) => [h.name, h.value])),
-      }
-      const listResp = await fetch(relayUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
-      })
-      const listJson = (await listResp.json()) as any
-      expect((listJson.result?.tools ?? []).map((t: any) => t.name).sort()).toEqual([
-        "my_plugin_action",
-        "openchamber_preview",
-      ])
+      expect(procs[0].newSessionCalls).toHaveLength(1)
+      expect(procs[0].newSessionCalls[0].mcpServers.map((s: any) => s.name)).toEqual(["linear"])
+      expect((bridge as any).sessions.get(pureSid).acpToolsSignature).toStartWith("pure\0")
 
       // 3. Code Mode with execute/search/subagent + custom host tools + deduplicated direct MCPs:
       //    Shadowed built-ins (webfetch/websearch/todowrite/todoread/codesearch) & MCPs excluded from `oc`,
@@ -1451,7 +1460,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
     }
   })
 
-  test("index.ts context hook preserves question and host custom tools in Pure ACP while stripping built-ins and Code Mode tools", async () => {
+  test("Pure ACP keeps only the native question UI, excluding custom tools", async () => {
     const mock = makeMockCtx()
     const scope = Effect.runSync(Scope.make())
     await Effect.runPromise(
@@ -1489,7 +1498,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       }
       await Effect.runPromise(ctxHook!(input))
       expect(input.system).toEqual([])
-      expect(Object.keys(input.tools).sort()).toEqual(["openchamber_preview", "question"])
+      expect(Object.keys(input.tools)).toEqual(["question"])
     } finally {
       await Effect.runPromise(Scope.close(scope, { _tag: "Success", value: undefined } as any))
     }

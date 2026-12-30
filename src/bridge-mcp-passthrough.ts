@@ -10,10 +10,8 @@ import {
 } from "./agy-mcp-discovery.js"
 import { computeEffectiveCodeModeCatalog } from "./bridge-context-sync.js"
 import {
-  CODE_MODE_ONLY_TOOLS,
   NATIVE_SHADOWED_TOOLS,
   PASSTHROUGH_MCP_STORAGE_KEY,
-  PASSTHROUGH_MCP_STORAGE_KEY_V1,
   PROTECTED_RELAY_TOOLS,
   type BridgeSession,
   type SessionContextSnapshot,
@@ -109,17 +107,17 @@ function isExcludedByMcpPrefix(
 function buildDescriptors(
   tools: Record<string, { readonly description: string; readonly input: any }>,
   excludedMcpPrefixes?: ReadonlySet<string>,
-  excludeCodeModeOnly = false,
+  disableRelay = false,
   codeModeFallbackSummary?: string,
 ): { mcpDescriptors: McpToolDescriptor[]; mcpSafeToOriginal: Map<string, string> } {
   const used = new Set<string>()
   const mcpSafeToOriginal = new Map<string, string>()
   const mcpDescriptors: McpToolDescriptor[] = []
+  if (disableRelay) return { mcpDescriptors, mcpSafeToOriginal }
 
   for (const [toolName, info] of Object.entries(tools)) {
     if (toolName === ACP_PROVIDER_ID) continue
     if (NATIVE_SHADOWED_TOOLS.has(toolName)) continue
-    if (excludeCodeModeOnly && CODE_MODE_ONLY_TOOLS.has(toolName)) continue
     if (isExcludedByMcpPrefix(toolName, excludedMcpPrefixes)) continue
     const safeName = sanitizeMcpToolName(toolName, used)
     mcpSafeToOriginal.set(safeName, toolName)
@@ -155,17 +153,12 @@ function descriptorSignature(descriptors: readonly McpToolDescriptor[]): string 
 /**
  * Signature of the MCP tool set that `agy acp` actually sees for a session
  * (the local relay URL changes on launch so agy fetches a fresh `tools/list`).
- * Standard Pure ACP (no host/OpenChamber custom tools) stays `"pure"`; Pure ACP
- * with host-injected non-MCP tools fingerprints only those relayed descriptors;
  * Code Mode fingerprints the live snapshot so a warmed empty-list session or a
  * mid-session tool change is detectable.
  */
 function acpToolsSignatureFor(s: BridgeSession): string {
   const snap = s.contextSnapshot
-  if (!s.codeModeEnabled) {
-    if (!snap || snap.mcpDescriptors.length === 0) return "pure"
-    return `pure:host:${descriptorSignature(snap.mcpDescriptors)}`
-  }
+  if (!s.codeModeEnabled) return "pure"
   if (!snap) return "code:__missing__"
   // Only fingerprint the actual `oc` relay tool surface that `agy` sees.
   // `snap.toolSignature` includes every host tool (built-ins, shadowed MCPs),
@@ -175,8 +168,7 @@ function acpToolsSignatureFor(s: BridgeSession): string {
 }
 
 export function shouldMountOcRelay(s: BridgeSession): boolean {
-  if (s.codeModeEnabled) return true
-  return (s.contextSnapshot?.mcpDescriptors.length ?? 0) > 0
+  return s.codeModeEnabled
 }
 
 /**
@@ -459,20 +451,6 @@ export async function loadPersistedPassthroughMcps(host: BridgeMcpPassthroughHos
             host.replacePassthroughMcpNames(
               new Set(
                 rec.servers.filter(
-                  (item): item is string => typeof item === "string" && item.trim().length > 0,
-                ),
-              ),
-            )
-          }
-        } else {
-          // Seamless read migration from legacy v1 `string[]` storage.
-          const rawV1 = await Effect.runPromise(
-            host.ctx.storage.get(PASSTHROUGH_MCP_STORAGE_KEY_V1),
-          )
-          if (Array.isArray(rawV1)) {
-            host.replacePassthroughMcpNames(
-              new Set(
-                rawV1.filter(
                   (item): item is string => typeof item === "string" && item.trim().length > 0,
                 ),
               ),

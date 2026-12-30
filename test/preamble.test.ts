@@ -111,6 +111,7 @@ function mockBridge(onSetModel?: () => void, shared?: SharedBridgeState) {
   let exit: () => void = () => {}
   let resumeWorks = true
   const bridge = new SessionBridgeManager({
+    options: { codeMode: true },
     session: { get: () => Effect.succeed({ location: { directory } }) },
     storage: {
       get: (key: string) => Effect.sync(() => storage.get(key)),

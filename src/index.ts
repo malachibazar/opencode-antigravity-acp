@@ -265,7 +265,9 @@ export default Plugin.define({
       )
 
       yield* Effect.promise(() => bridge.loadPersistedPassthroughMcps())
-      const cacheStatus = yield* Effect.promise(() => bridge.loadCachedModels())
+      // Use cached or bundled models until an ACP turn or explicit reload.
+      // Loading the plugin for an unrelated provider must not start agy.
+      yield* Effect.promise(() => bridge.loadCachedModels())
 
       // Read-only observer of OpenCode's configured MCP servers so users can
       // selectively enable direct MCP passthrough to `agy acp`.
@@ -331,7 +333,7 @@ export default Plugin.define({
       // catalog (and in Code Mode: ONLY `core/codemode` + host `api/*` session
       // instructions) before clearing outer system instructions. `input.tools`
       // is preserved in Code Mode so `mcp_oc_*` round-trips are permitted,
-      // cleared (`{}`) in Pure ACP opt-out (schemas are never injected either way).
+      // restricted to questions in Pure ACP (schemas are never injected either way).
       yield* ctx.session.hook("context", (input) =>
         Effect.gen(function* () {
           stripAcpNoticeMessages(input.messages)
@@ -368,17 +370,11 @@ export default Plugin.define({
             // when + Code Mode is enabled, OpenCode needs `input.tools` intact
             // so `mcp_oc_*` tool-call round-trips (e.g. `execute`) are permitted
             // (our `doStream` ignores `options.tools` and never injects schemas).
-            // Pure ACP still keeps `question` so agy's ask_question can be answered,
-            // plus any non-shadowed host/OpenChamber custom tools relayed via `oc`.
+            // Keep the native question UI without sharing host tools.
             if (!codeModeEnabled) {
               const allowed: typeof input.tools = {}
               if (input.tools.question) {
                 allowed.question = input.tools.question
-              }
-              for (const toolName of bridge.getRelayedToolNames(input.sessionID)) {
-                if (input.tools[toolName]) {
-                  allowed[toolName] = input.tools[toolName]
-                }
               }
               input.tools = allowed
             }
@@ -866,14 +862,6 @@ export default Plugin.define({
               .pipe(Effect.catch(() => Effect.void)),
           )
         }
-      }
-
-      if (cacheStatus.stale) {
-        yield* Effect.forkScoped(
-          Effect.promise(() => bridge.refreshModelsInBackground()).pipe(
-            Effect.catch(() => Effect.void),
-          ),
-        )
       }
 
       // Ensure Stop / Esc / failures / session deletion interrupt or dispose `agy acp` cleanly,

@@ -167,6 +167,7 @@ for (const failure of ["async rejection", "sync throw"] as const) {
 
       await Effect.runPromise(Effect.scoped(run).pipe(Effect.provide(testLoggerLayer)))
       expect(subscriptions).toBe(1)
+      expect(refreshModels).not.toHaveBeenCalled()
       expect(streamStarts).toBe(1)
       expect(toolResult.mock.calls).toEqual([
         ["B", "sent", events[1].data, false],

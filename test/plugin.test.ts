@@ -868,10 +868,11 @@ describe("History sanitizer & cross-model context handoff", () => {
     expect(resolveAcpAuthMethod({} as any)).toBe("oauth-personal")
   })
 
-  test("thin-mode bridge defaults to Code Mode and hands off non-ACP history without a thread lock", async () => {
-    const bridge = new SessionBridgeManager(makeMockCtx(), "/tmp/acp-test-dir")
+  test("thin-mode bridge requires opt-in to Code Mode and hands off non-ACP history without a thread lock", async () => {
+    const bridge = new SessionBridgeManager(createMockCtx({ options: {} }).ctx, "/tmp/acp-test-dir")
     const initial = bridge.getState("thin-sess")
-    expect(initial.codeModeEnabled).toBe(true)
+    expect(initial.codeModeEnabled).toBe(false)
+    expect(initial.mode).toBe("default")
     expect(initial.relayedToolCount).toBe(0)
 
     bridge.updateContextSnapshot("thin-sess", {
@@ -886,7 +887,8 @@ describe("History sanitizer & cross-model context handoff", () => {
       agent: "build",
       tools: { execute: { description: "r", input: { type: "object" } } },
     })
-    expect(bridge.getState("thin-sess").relayedToolCount).toBe(1)
+    expect(bridge.getState("thin-sess").relayedToolCount).toBe(0)
+    expect((await bridge.setCodeMode("thin-sess", true)).relayedToolCount).toBe(1)
 
     const disabled = await bridge.setCodeMode("thin-sess", false)
     expect(disabled.codeModeEnabled).toBe(false)

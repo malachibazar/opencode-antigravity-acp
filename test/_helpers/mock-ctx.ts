@@ -87,7 +87,9 @@ export function createMockCtx(opts: MockCtxOptions = {}): MockCtxHandle {
 
   const ctx: any = {
     location: { directory },
-    options: opts.options ?? {},
+    // The existing integration fixtures exercise relay tools and Auto approvals.
+    // Pass options: {} to exercise the production defaults.
+    options: opts.options ?? { codeMode: true, defaultMode: "auto" },
     storage: {
       get: (key: string) => Effect.sync(() => store.get(key)),
       set: (key: string, val: any) =>

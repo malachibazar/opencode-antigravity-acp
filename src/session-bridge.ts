@@ -336,6 +336,7 @@ export class SessionBridgeManager {
   ) => string | undefined
   private readonly nativeCompactRetryCooldownMs: number
   private readonly pluginConfig: ResolvedPluginConfig
+  private readonly initialCodeMode: boolean
   private readonly discoverAgyMcpsOverride?: (cwd: string) => readonly AgyMcpServerDescriptor[]
   private readonly relayedToolDrainTimeoutMs: number
   private readonly backgroundTextIdleFlushMs: number
@@ -388,6 +389,7 @@ export class SessionBridgeManager {
       options?.nativeCompactRetryCooldownMs ?? NATIVE_COMPACT_RETRY_COOLDOWN_MS
     this.pluginConfig =
       options?.pluginConfig ?? resolvePluginConfig((ctx as any)?.options as Record<string, unknown> | undefined)
+    this.initialCodeMode = ctx.options?.codeMode === true
     this.discoverAgyMcpsOverride = options?.discoverAgyMcps
     this.mcpPassthroughMode = this.pluginConfig.mcpPassthroughMode
     this.relayedToolDrainTimeoutMs =
@@ -740,7 +742,7 @@ export class SessionBridgeManager {
         sessionID,
         cwd: this.defaultCwd,
         mode: this.pluginConfig.defaultMode,
-        codeModeEnabled: true,
+        codeModeEnabled: this.initialCodeMode,
         lastError: null,
         startGeneration: 0,
         apiInstructionsVersion: 0,
@@ -1438,35 +1440,6 @@ export class SessionBridgeManager {
     return this.getState(sessionID)
   }
 
-  private async resolveSessionExtraDirs(cwd: string): Promise<string[]> {
-    const dirs: string[] = [...this.pluginConfig.extraDirs]
-    try {
-      const worktreeApi = (this.ctx as any)?.worktree
-      if (worktreeApi && typeof worktreeApi.list === "function") {
-        const listed = await Effect.runPromise(
-          worktreeApi.list({ location: { directory: cwd } }),
-        )
-        const entries = Array.isArray(listed)
-          ? listed
-          : Array.isArray((listed as any)?.data)
-            ? (listed as any).data
-            : []
-        for (const item of entries) {
-          const dir =
-            typeof item === "string"
-              ? item
-              : typeof item?.directory === "string"
-                ? item.directory
-                : typeof item?.path === "string"
-                  ? item.path
-                  : undefined
-          if (dir) dirs.push(dir)
-        }
-      }
-    } catch {}
-    return normalizeExtraDirs(dirs, cwd)
-  }
-
   /**
    * Pre-warm `agy acp` in the background so the first real turn doesn't pay
    * a cold spawn. With a real session ID the session's own `ensureAcpSession`
@@ -1511,7 +1484,7 @@ export class SessionBridgeManager {
     if (existing) this.warmSpare = undefined
     if (this.warmSpareLock) return this.warmSpareLock
     const p = (async () => {
-      const extraDirs = await this.resolveSessionExtraDirs(this.defaultCwd)
+      const extraDirs = normalizeExtraDirs(this.pluginConfig.extraDirs, this.defaultCwd)
       const dangerouslySkipPermissions = this.pluginConfig.defaultMode === "turbo"
       const sandbox = this.pluginConfig.sandbox
       const extraDirsKey = extraDirs.join("\0")
@@ -1713,7 +1686,7 @@ export class SessionBridgeManager {
     return {
       sessionID,
       mode: s?.mode ?? this.pluginConfig.defaultMode,
-      codeModeEnabled: s?.codeModeEnabled ?? true,
+      codeModeEnabled: s?.codeModeEnabled ?? this.initialCodeMode,
       starting: Boolean(s?.startLock),
       acpSessionId: s?.acpSessionId ?? null,
       connected: Boolean(s?.proc && !s.proc.isClosed && s.acpSessionId && s.lostAcpSessionId !== s.acpSessionId),
@@ -1735,7 +1708,8 @@ export class SessionBridgeManager {
 
   async setMode(sessionID: string, mode: AcpMode): Promise<SessionPublicState> {
     const s = this.getOrCreateSession(sessionID)
-    const prevTurbo = s.mode === "turbo"
+    const previousMode = s.mode
+    const prevTurbo = previousMode === "turbo"
     const nextTurbo = mode === "turbo"
     const liveProcTurbo = s.proc && !s.proc.isClosed ? this.procTurboFlag.get(s.proc) : undefined
     const needsRespawn =
@@ -1758,7 +1732,9 @@ export class SessionBridgeManager {
         await owner.proc.setMode(owner.acpSessionId, wireMode)
       } catch (err) {
         if (this.ownsAcpSession(s, owner)) {
+          // A missing session is recreated with the requested mode on the next turn.
           if (isAcpSessionNotFound(err)) this.markAcpSessionLost(s, owner)
+          else if (s.mode === mode) s.mode = previousMode
           s.lastError = err instanceof Error ? err.message : String(err)
         }
       }
@@ -2918,7 +2894,7 @@ export class SessionBridgeManager {
       const newId = String(created.res.sessionId)
 
       const mode = s.mode
-      if (mode !== "default") await this.applyLaunchMode(proc, newId, mode)
+      await this.applyLaunchMode(proc, newId, mode, mode === "default")
       checkCurrent()
       if (!s.deferHandoffStorage) await this.runStorageSet(s.sessionID, newId)
       checkCurrent()
@@ -3076,7 +3052,7 @@ export class SessionBridgeManager {
         if (this.disposed) throw new PluginDisposedError()
       }
       if (this.disposed) throw new PluginDisposedError()
-      const extraDirs = await this.resolveSessionExtraDirs(s.cwd)
+      const extraDirs = normalizeExtraDirs(this.pluginConfig.extraDirs, s.cwd)
       const extraDirsKey = extraDirs.join("\0")
       if (this.disposed) throw new PluginDisposedError()
       throwIfStale()
@@ -3360,8 +3336,9 @@ export class SessionBridgeManager {
         // let the catch block dispose the stale proc without installing it.
         throwIfStale()
         const mode = s.mode
-        if (resumedMode !== mode && forkMode !== mode && (forked || mode !== "default")) {
-          await this.applyLaunchMode(proc, String(res.sessionId), mode, forked)
+        // Explicitly request Ask even when resuming a session saved in another mode.
+        if (resumedMode !== mode && forkMode !== mode) {
+          await this.applyLaunchMode(proc, String(res.sessionId), mode, forked || mode === "default")
         }
         if (this.disposed) throw new PluginDisposedError()
         throwIfStale()

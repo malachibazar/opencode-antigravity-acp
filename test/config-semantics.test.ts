@@ -17,9 +17,9 @@ test("an explicitly disabled Turbo flag defeats a Turbo default", () => {
   expect(resolvePluginConfig({ turbo: false, defaultMode: "plan" }, {}).defaultMode).toBe("plan")
 })
 
-test("blank defaultMode uses Auto while explicit Ask still uses default", () => {
+test("blank defaultMode and explicit Ask both use default", () => {
   for (const defaultMode of ["", " \t "]) {
-    expect(resolvePluginConfig({ defaultMode }, {}).defaultMode).toBe("auto")
+    expect(resolvePluginConfig({ defaultMode }, {}).defaultMode).toBe("default")
   }
   for (const defaultMode of ["ask", "default"]) {
     expect(resolvePluginConfig({ defaultMode }, {}).defaultMode).toBe("default")

@@ -145,7 +145,6 @@ export const NATIVE_SHADOWED_TOOLS = new Set([
   OPENCODE_QUESTION_TOOL,
 ])
 
-export const CODE_MODE_ONLY_TOOLS = new Set(["execute", "search", "subagent"])
 
 export const CODE_MODE_SUBAGENT_GUIDANCE = [
   "# Subagent Delegation",
@@ -675,8 +674,8 @@ export const PREAMBLE_STORAGE_KEY_PREFIX = "antigravity-acp:preamble:"
 export const FORK_STORAGE_KEY_PREFIX = "antigravity-acp:fork-ready:"
 export const CONTEXT_SYNC_STORAGE_KEY_PREFIX = "antigravity-acp:context-sync:"
 export const COOLDOWN_STORAGE_KEY = "antigravity-acp:cooldown"
-export const PASSTHROUGH_MCP_STORAGE_KEY_V1 = "antigravity-acp:passthrough-mcp:v1"
-export const PASSTHROUGH_MCP_STORAGE_KEY = "antigravity-acp:passthrough-mcp:v2"
+// Start with a fresh allowlist. Do not import upstream's saved sharing choices.
+export const PASSTHROUGH_MCP_STORAGE_KEY = "antigravity-acp:desktop:passthrough-mcp:v1"
 export const MODEL_CATALOG_STORAGE_KEY = "antigravity-acp:model-catalog:v1"
 export const MODEL_CATALOG_TTL_MS = 6 * 60 * 60 * 1000
 

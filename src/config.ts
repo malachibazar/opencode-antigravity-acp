@@ -436,7 +436,7 @@ export function resolvePluginConfig(
   const rawDefaultMode = options?.defaultMode
   const optDefaultMode =
     typeof rawDefaultMode === "string" ? parseAcpMode(rawDefaultMode.trim() || undefined) : undefined
-  let defaultMode: AcpMode = optDefaultMode ?? "auto"
+  let defaultMode: AcpMode = optDefaultMode ?? "default" // agy's Ask mode
   if (turbo) defaultMode = "turbo"
   else if (turboFlag === false && defaultMode === "turbo") defaultMode = "auto"
 

@@ -1,4 +1,6 @@
-# opencode-antigravity-plugin
+# 上游参考资料：opencode-antigravity-plugin 0.9.2
+
+> 本文件保留上游的协议与命令说明。本分支的安装方式、桌面界面与权限默认值请参阅 [README.md](./README.md) 和 [SECURITY.md](./SECURITY.md)。
 
 [![npm](https://img.shields.io/npm/v/opencode-antigravity-plugin.svg)](https://www.npmjs.com/package/opencode-antigravity-plugin)
 [![CI](https://github.com/AnotiaWang/opencode-antigravity-acp/actions/workflows/ci.yml/badge.svg)](https://github.com/AnotiaWang/opencode-antigravity-acp/actions/workflows/ci.yml)

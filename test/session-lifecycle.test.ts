@@ -88,6 +88,7 @@ function setup(
   const forks = new Map<string, { sessionID: string; boundary: { type: "before" | "through"; messageID: string } }>()
   const listEntries = mock(async (): Promise<Array<{ key: string; value: string }>> => [])
   const ctx: any = {
+    options: { codeMode: true, defaultMode: "auto" },
     storage: {
       get: (key: string) => Effect.sync(() => storage.get(key)),
       set: (key: string, value: unknown) => Effect.promise(async () => {
@@ -182,6 +183,16 @@ function setup(
     },
   }
 }
+
+test("a rejected mode change leaves the composer showing the last accepted mode", async () => {
+  const h = setup()
+  await h.turn([history[0]])
+  const before = h.bridge.getState(SESSION_ID)
+  h.procs[0].setMode.mockRejectedValueOnce(new Error("Mode rejected"))
+  const after = await h.bridge.setMode(SESSION_ID, "plan")
+  expect(after.mode).toBe(before.mode)
+  expect(after.lastError).toBe("Mode rejected")
+})
 
 test("a refreshed session on the same process cannot reuse an empty cached oc tools/list", async () => {
   const h = setup()
